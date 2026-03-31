@@ -1,0 +1,171 @@
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// Collection: /users/{uid}
+// Document ID: {uid}
+// Fields:
+//   - uid: string (required, immutable) - The user ID.
+//   - email: string (required, email, immutable) - The user's email address.
+//   - displayName: string (optional, max: 100) - The user's display name.
+//   - photoURL: string (optional, url, max: 500) - The user's profile photo URL.
+//   - theme: string (optional, enum: ['light', 'dark']) - The user's preferred theme.
+//   - role: string (optional, enum: ['admin', 'user'], admin-only update) - The user's role.
+//   - dismissedAlerts: list (optional, max: 100 items) - List of dismissed alert IDs.
+//
+// Collection: /users/{uid}/medicines/{medicineId}
+// Document ID: {medicineId}
+// Fields:
+//   - id: string (required, immutable) - Unique identifier for the medicine.
+//   - name: string (required, min: 1, max: 100) - Name of the medicine.
+//   - dosage: string (optional, max: 50) - Dosage information.
+//   - time: string (required, format: HH:mm) - Time of the reminder.
+//   - frequency: string (required, enum: ['Daily', 'Weekly', 'Twice Daily', 'As Needed']) - Frequency.
+//   - notes: string (optional, max: 500) - Additional notes.
+//   - enabled: bool (required) - Whether the reminder is active.
+//   - uid: string (required, immutable) - The user ID who owns this reminder.
+//   - createdAt: timestamp (required, immutable) - When the reminder was created.
+//
+// Collection: /users/{uid}/chat/{messageId}
+// Document ID: {messageId}
+// Fields:
+//   - role: string (required, enum: ['user', 'assistant']) - The role of the sender.
+//   - text: string (required, max: 5000) - The content of the message.
+//   - uid: string (required, immutable) - The user ID who owns this chat history.
+//   - createdAt: timestamp (required, immutable) - When the message was sent.
+//
+// ===============================================================
+
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+    
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isRecent(time) {
+      return time > request.time - duration.value(5, 'm') && 
+             time < request.time + duration.value(5, 'm');
+    }
+
+    function isValidEmail(email) {
+      return email is string && email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    function isValidUrl(url) {
+      return url is string && (url.matches("^https://.*") || url.matches("^http://.*"));
+    }
+
+    function isValidTime(timeStr) {
+      return timeStr is string && timeStr.matches("^([01]\\d|2[0-3]):([0-5]\\d)$");
+    }
+
+    function isAdmin() {
+      return isAuthenticated() &&
+        (request.auth.token.email == "omburade290404@gmail.com" && request.auth.token.email_verified == true ||
+         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('role', 'user') == 'admin');
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    // ===============================================================
+    // Domain Validators
+    // ===============================================================
+
+    function isValidUser(data) {
+      return data.uid == request.auth.uid &&
+             isValidEmail(data.email) &&
+             (!('theme' in data) || data.theme in ['light', 'dark']) &&
+             (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 500 && isValidUrl(data.photoURL))) &&
+             (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 100)) &&
+             (!('dismissedAlerts' in data) || (data.dismissedAlerts is list && data.dismissedAlerts.size() <= 100)) &&
+             (!('role' in data) || data.role in ['admin', 'user']);
+    }
+
+    function isValidMedicine(data) {
+      return data.uid == request.auth.uid &&
+             data.name is string && data.name.size() > 0 && data.name.size() <= 100 &&
+             isValidTime(data.time) &&
+             data.frequency in ['Daily', 'Weekly', 'Twice Daily', 'As Needed'] &&
+             data.enabled is bool &&
+             data.createdAt is timestamp &&
+             (!('dosage' in data) || (data.dosage is string && data.dosage.size() <= 50)) &&
+             (!('notes' in data) || (data.notes is string && data.notes.size() <= 500));
+    }
+
+    function isValidChatMessage(data) {
+      return data.uid == request.auth.uid &&
+             data.role in ['user', 'assistant'] &&
+             data.text is string && data.text.size() > 0 && data.text.size() <= 5000 &&
+             data.createdAt is timestamp;
+    }
+
+    // ===============================================================
+    // Match Rules
+    // ===============================================================
+
+    match /users/{userId} {
+      allow read: if isOwner(userId) || isAdmin();
+      
+      allow create: if isOwner(userId) && 
+                      isValidUser(request.resource.data) && 
+                      request.resource.data.keys().hasAll(['uid', 'email']) &&
+                      (!('role' in request.resource.data) || request.resource.data.role == 'user' || isAdmin());
+      
+      allow update: if isOwner(userId) && 
+                      isValidUser(request.resource.data) && 
+                      request.resource.data.uid == resource.data.uid &&
+                      request.resource.data.email == resource.data.email &&
+                      (request.resource.data.get('role', 'user') == resource.data.get('role', 'user') || isAdmin());
+      
+      match /medicines/{medicineId} {
+        allow read: if isOwner(userId) || isAdmin();
+        
+        allow create: if isOwner(userId) && 
+                        isValidMedicine(request.resource.data) &&
+                        isRecent(request.resource.data.createdAt);
+        
+        allow update: if isOwner(userId) && 
+                        isValidMedicine(request.resource.data) && 
+                        request.resource.data.uid == resource.data.uid &&
+                        request.resource.data.id == resource.data.id &&
+                        request.resource.data.createdAt == resource.data.createdAt;
+        
+        allow delete: if isOwner(userId) || isAdmin();
+      }
+
+      match /chat/{messageId} {
+        allow read: if isOwner(userId) || isAdmin();
+        
+        allow create: if isOwner(userId) && 
+                        isValidChatMessage(request.resource.data) &&
+                        isRecent(request.resource.data.createdAt);
+        
+        allow update: if false; // Chat history is immutable
+        
+        allow delete: if isOwner(userId) || isAdmin();
+      }
+    }
+
+    match /test/connection {
+      allow read: if true;
+    }
+
+    // Default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
+

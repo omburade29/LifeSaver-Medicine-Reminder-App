@@ -1,0 +1,74 @@
+{
+  "entities": {
+    "Medicine": {
+      "title": "Medicine",
+      "description": "A medicine reminder for the user.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 50, "description": "Unique identifier for the medicine." },
+        "name": { "type": "string", "minLength": 1, "maxLength": 100, "description": "Name of the medicine." },
+        "dosage": { "type": "string", "maxLength": 50, "description": "Dosage information." },
+        "time": { "type": "string", "pattern": "^([01]\\d|2[0-3]):([0-5]\\d)$", "description": "Time of the reminder (HH:mm)." },
+        "frequency": { "type": "string", "enum": ["Daily", "Weekly", "Twice Daily", "As Needed"], "description": "How often the medicine should be taken." },
+        "notes": { "type": "string", "maxLength": 500, "description": "Additional notes for the medicine." },
+        "enabled": { "type": "boolean", "description": "Whether the reminder is active." },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 50, "description": "The user ID who owns this reminder." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "When the reminder was created." }
+      },
+      "required": ["id", "name", "time", "uid", "createdAt"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "A message in the AI doctor chat history.",
+      "type": "object",
+      "properties": {
+        "role": { "type": "string", "enum": ["user", "assistant"], "description": "The role of the message sender." },
+        "text": { "type": "string", "minLength": 1, "maxLength": 5000, "description": "The content of the message." },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 50, "description": "The user ID who owns this chat history." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "When the message was sent." }
+      },
+      "required": ["role", "text", "uid", "createdAt"]
+    },
+    "ConnectionTest": {
+      "title": "Connection Test",
+      "description": "A simple document used to test the Firestore connection.",
+      "type": "object",
+      "properties": {
+        "status": { "type": "string", "maxLength": 20, "description": "The status of the connection." }
+      }
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "User profile information.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 50, "description": "The user ID." },
+        "email": { "type": "string", "format": "email", "maxLength": 100, "description": "The user's email address." },
+        "displayName": { "type": "string", "maxLength": 50, "description": "The user's display name." },
+        "photoURL": { "type": "string", "maxLength": 500, "description": "The user's profile photo URL." },
+        "theme": { "type": "string", "enum": ["light", "dark"], "description": "The user's preferred theme." },
+        "role": { "type": "string", "enum": ["admin", "user"], "description": "The user's role." },
+        "dismissedAlerts": { "type": "array", "maxItems": 100, "items": { "type": "string", "maxLength": 100 }, "description": "List of dismissed alert IDs." }
+      },
+      "required": ["uid", "email"]
+    }
+  },
+  "firestore": {
+    "/users/{uid}": {
+      "schema": "UserProfile",
+      "description": "User profile data."
+    },
+    "/users/{uid}/medicines/{medicineId}": {
+      "schema": "Medicine",
+      "description": "User's medicine reminders."
+    },
+    "/users/{uid}/chat/{messageId}": {
+      "schema": "ChatMessage",
+      "description": "User's chat history with Dr. Aarav."
+    },
+    "/test/connection": {
+      "schema": "ConnectionTest",
+      "description": "A document used to test the Firestore connection."
+    }
+  }
+}

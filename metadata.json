@@ -1,0 +1,5 @@
+{
+  "name": "LifeSaver Medicine Reminder",
+  "description": "LifeSaver Medicine Reminder is a simple yet powerful solution that combines technology and healthcare to ensure a safer, healthier lifestyle by keeping your medication routine on track.",
+  "requestFramePermissions": ["geolocation"]
+}
