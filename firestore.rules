@@ -8,6 +8,10 @@
 //   - uid: string (required, immutable) - The user ID.
 //   - email: string (required, email, immutable) - The user's email address.
 //   - displayName: string (optional, max: 100) - The user's display name.
+//   - name: string (optional, max: 50) - The user's first name.
+//   - surname: string (optional, max: 50) - The user's last name.
+//   - country: string (optional, max: 50) - The user's country.
+//   - city: string (optional, max: 50) - The user's city.
 //   - photoURL: string (optional, url, max: 500) - The user's profile photo URL.
 //   - theme: string (optional, enum: ['light', 'dark']) - The user's preferred theme.
 //   - role: string (optional, enum: ['admin', 'user'], admin-only update) - The user's role.
@@ -75,10 +79,6 @@ service cloud.firestore {
          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('role', 'user') == 'admin');
     }
 
-    function hasOnlyAllowedFields(fields) {
-      return request.resource.data.keys().hasOnly(fields);
-    }
-
     // ===============================================================
     // Domain Validators
     // ===============================================================
@@ -87,8 +87,12 @@ service cloud.firestore {
       return data.uid == request.auth.uid &&
              isValidEmail(data.email) &&
              (!('theme' in data) || data.theme in ['light', 'dark']) &&
-             (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 500 && isValidUrl(data.photoURL))) &&
-             (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 100)) &&
+             (!('photoURL' in data) || data.photoURL == null || (data.photoURL is string && data.photoURL.size() <= 500 && isValidUrl(data.photoURL))) &&
+             (!('displayName' in data) || data.displayName == null || (data.displayName is string && data.displayName.size() <= 100)) &&
+             (!('name' in data) || (data.name is string && data.name.size() <= 50)) &&
+             (!('surname' in data) || (data.surname is string && data.surname.size() <= 50)) &&
+             (!('country' in data) || (data.country is string && data.country.size() <= 50)) &&
+             (!('city' in data) || (data.city is string && data.city.size() <= 50)) &&
              (!('dismissedAlerts' in data) || (data.dismissedAlerts is list && data.dismissedAlerts.size() <= 100)) &&
              (!('role' in data) || data.role in ['admin', 'user']);
     }
@@ -158,14 +162,9 @@ service cloud.firestore {
       }
     }
 
-    match /test/connection {
-      allow read: if true;
-    }
-
     // Default deny
     match /{document=**} {
       allow read, write: if false;
     }
   }
 }
-

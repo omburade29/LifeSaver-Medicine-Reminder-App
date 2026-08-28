@@ -28,7 +28,13 @@ import {
   User as UserIcon,
   ShieldAlert,
   Sparkles,
-  Mail
+  Mail,
+  Camera,
+  Lock,
+  KeyRound,
+  Eye,
+  EyeOff,
+  CheckCircle2
 } from 'lucide-react';
 
 import { 
@@ -38,6 +44,12 @@ import {
   signInWithPopup, 
   signOut, 
   onAuthStateChanged, 
+  createUserWithEmailAndPassword,
+  signInWithEmailAndPassword,
+  updateProfile,
+  updatePassword,
+  reauthenticateWithCredential,
+  EmailAuthProvider,
   collection, 
   doc, 
   setDoc, 
@@ -49,6 +61,8 @@ import {
   addDoc, 
   updateDoc, 
   deleteDoc, 
+  getDocs,
+  writeBatch,
   serverTimestamp, 
   Timestamp,
   handleFirestoreError,
@@ -105,6 +119,8 @@ interface AuthContextType {
   user: User | null;
   loading: boolean;
   login: () => Promise<void>;
+  loginEmail: (email: string, pass: string) => Promise<void>;
+  registerEmail: (email: string, pass: string, details: { name: string, surname: string, country: string, city: string }) => Promise<void>;
   logout: () => Promise<void>;
   loginError: string | null;
 }
@@ -140,12 +156,45 @@ function AuthProvider({ children }: { children: ReactNode }) {
       await signInWithPopup(auth, googleProvider);
     } catch (err: any) {
       if (err.code === 'auth/popup-closed-by-user' || err.code === 'auth/cancelled-popup-request') {
-        // User closed the popup, ignore this error
         console.warn("Login cancelled by user.");
         return;
       }
       setLoginError(err.message || "Login failed. Please try again.");
       console.error("Login failed:", err);
+    }
+  };
+
+  const loginEmail = async (email: string, pass: string) => {
+    setLoginError(null);
+    try {
+      await signInWithEmailAndPassword(auth, email, pass);
+    } catch (err: any) {
+      setLoginError(err.message || "Login failed.");
+      throw err;
+    }
+  };
+
+  const registerEmail = async (email: string, pass: string, details: { name: string, surname: string, country: string, city: string }) => {
+    setLoginError(null);
+    try {
+      const cred = await createUserWithEmailAndPassword(auth, email, pass);
+      await updateProfile(cred.user, { displayName: `${details.name} ${details.surname}` });
+      
+      // Manual sync to ensure all details are saved immediately
+      const userRef = doc(db, 'users', cred.user.uid);
+      await setDoc(userRef, {
+        uid: cred.user.uid,
+        email: cred.user.email,
+        displayName: `${details.name} ${details.surname}`,
+        name: details.name,
+        surname: details.surname,
+        country: details.country,
+        city: details.city,
+        photoURL: cred.user.photoURL,
+      }, { merge: true });
+    } catch (err: any) {
+      setLoginError(err.message || "Registration failed.");
+      throw err;
     }
   };
 
@@ -158,7 +207,7 @@ function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, logout, loginError }}>
+    <AuthContext.Provider value={{ user, loading, login, loginEmail, registerEmail, logout, loginError }}>
       {children}
     </AuthContext.Provider>
   );
@@ -372,62 +421,222 @@ function classNames(...parts: (string | boolean | undefined)[]) {
   return parts.filter(Boolean).join(' ');
 }
 
-function LandingPage({ login }: { login: () => void }) {
-  return (
-    <div className="mt-12 space-y-20 pb-20 animate-in fade-in slide-in-from-bottom-8 duration-1000">
-      {/* Hero */}
-      <section className="text-center space-y-8">
-        <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-cyan-500/10 border border-cyan-500/20 text-cyan-600 dark:text-cyan-400 text-xs font-bold uppercase tracking-widest">
-          <Sparkles className="h-4 w-4" />
-          Welcome to the future of care
+function AuthPage() {
+  const { login, loginEmail, registerEmail, loginError } = useAuth();
+  const [mode, setMode] = useState<'landing' | 'login' | 'register'>('landing');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [name, setName] = useState('');
+  const [surname, setSurname] = useState('');
+  const [country, setCountry] = useState('');
+  const [city, setCity] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    setIsSubmitting(true);
+    try {
+      if (mode === 'login') {
+        await loginEmail(email, password);
+      } else {
+        await registerEmail(email, password, { name, surname, country, city });
+      }
+    } catch (err) {
+      // Error handled by context
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  if (mode === 'landing') {
+    return (
+      <div className="mt-12 space-y-20 pb-20 animate-in fade-in slide-in-from-bottom-8 duration-1000">
+        <section className="text-center space-y-8">
+          <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-cyan-500/10 border border-cyan-500/20 text-cyan-600 dark:text-cyan-400 text-xs font-bold uppercase tracking-widest">
+            <Sparkles className="h-4 w-4" />
+            Welcome to the future of care
+          </div>
+          <h2 className="text-5xl md:text-7xl font-black text-slate-900 dark:text-white leading-tight tracking-tight">
+            Smart Healthcare <br />
+            <span className="text-transparent bg-clip-text bg-gradient-to-r from-cyan-500 to-blue-600">For Everyone.</span>
+          </h2>
+          <p className="text-lg md:text-xl text-slate-600 dark:text-slate-400 max-w-3xl mx-auto leading-relaxed">
+            LifeSaver helps you manage medications, consult with our AI doctor, and find emergency services near you. All in one secure, intelligent hub.
+          </p>
+          <div className="flex flex-col sm:flex-row items-center justify-center gap-4 pt-4">
+            <button 
+              onClick={() => setMode('login')}
+              className="group relative flex items-center gap-3 rounded-full bg-slate-900 dark:bg-white px-10 py-5 text-xl font-bold text-white dark:text-slate-900 transition hover:scale-105 shadow-2xl overflow-hidden"
+            >
+              <div className="absolute inset-0 bg-gradient-to-r from-cyan-500 to-blue-600 opacity-0 group-hover:opacity-10 transition-opacity"></div>
+              <LogIn className="h-6 w-6" />
+              Get Started Now
+            </button>
+          </div>
+        </section>
+
+        {/* Features Preview */}
+        <div className="grid gap-8 md:grid-cols-3">
+          <div className="p-8 rounded-[32px] bg-white dark:bg-slate-900/50 border border-slate-200 dark:border-white/5 shadow-xl transition hover:border-cyan-500/30">
+            <div className="h-12 w-12 rounded-2xl bg-cyan-500/10 flex items-center justify-center text-cyan-500 mb-6">
+              <Pill className="h-6 w-6" />
+            </div>
+            <h3 className="text-xl font-bold text-slate-900 dark:text-white mb-3">Medicine Tracker</h3>
+            <p className="text-slate-600 dark:text-slate-400 text-sm leading-relaxed">
+              Never miss a dose again. Smart reminders with audible alarms and persistent notifications.
+            </p>
+          </div>
+          <div className="p-8 rounded-[32px] bg-white dark:bg-slate-900/50 border border-slate-200 dark:border-white/5 shadow-xl transition hover:border-indigo-500/30">
+            <div className="h-12 w-12 rounded-2xl bg-indigo-500/10 flex items-center justify-center text-indigo-500 mb-6">
+              <Stethoscope className="h-6 w-6" />
+            </div>
+            <h3 className="text-xl font-bold text-slate-900 dark:text-white mb-3">AI Doctor Aarav</h3>
+            <p className="text-slate-600 dark:text-slate-400 text-sm leading-relaxed">
+              24/7 medical guidance. Empathetic, conversational AI trained to help you understand your health.
+            </p>
+          </div>
+          <div className="p-8 rounded-[32px] bg-white dark:bg-slate-900/50 border border-slate-200 dark:border-white/5 shadow-xl transition hover:border-rose-500/30">
+            <div className="h-12 w-12 rounded-2xl bg-rose-500/10 flex items-center justify-center text-rose-500 mb-6">
+              <AlertCircle className="h-6 w-6" />
+            </div>
+            <h3 className="text-xl font-bold text-slate-900 dark:text-white mb-3">Emergency Hub</h3>
+            <p className="text-slate-600 dark:text-slate-400 text-sm leading-relaxed">
+              Instant access to nearby hospitals, pharmacies, and emergency helplines when every second counts.
+            </p>
+          </div>
         </div>
-        <h2 className="text-5xl md:text-7xl font-black text-slate-900 dark:text-white leading-tight tracking-tight">
-          Smart Healthcare <br />
-          <span className="text-transparent bg-clip-text bg-gradient-to-r from-cyan-500 to-blue-600">For Everyone.</span>
-        </h2>
-        <p className="text-lg md:text-xl text-slate-600 dark:text-slate-400 max-w-3xl mx-auto leading-relaxed">
-          LifeSaver helps you manage medications, consult with our AI doctor, and find emergency services near you. All in one secure, intelligent hub.
-        </p>
-        <div className="flex flex-col sm:flex-row items-center justify-center gap-4 pt-4">
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-[600px] flex items-center justify-center p-4 animate-in fade-in zoom-in-95 duration-500">
+      <div className="w-full max-w-md bg-white dark:bg-slate-900/50 backdrop-blur-xl border border-slate-200 dark:border-white/10 rounded-[32px] p-8 shadow-2xl">
+        <div className="text-center space-y-2 mb-8">
+          <h2 className="text-3xl font-black text-slate-900 dark:text-white">
+            {mode === 'login' ? 'Welcome Back' : 'Create Account'}
+          </h2>
+          <p className="text-slate-500 dark:text-slate-400">
+            {mode === 'login' ? 'Sign in to access your health hub' : 'Join LifeSaver for smart healthcare'}
+          </p>
+        </div>
+
+        <form onSubmit={handleSubmit} className="space-y-4">
+          {mode === 'register' && (
+            <>
+              <div className="grid grid-cols-2 gap-4">
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-slate-500 uppercase ml-1">Name</label>
+                  <input 
+                    required
+                    value={name}
+                    onChange={e => setName(e.target.value)}
+                    placeholder="First Name"
+                    className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-100 dark:bg-white/5 px-4 py-3 outline-none focus:ring-2 focus:ring-cyan-500/50 transition"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-slate-500 uppercase ml-1">Surname</label>
+                  <input 
+                    required
+                    value={surname}
+                    onChange={e => setSurname(e.target.value)}
+                    placeholder="Last Name"
+                    className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-100 dark:bg-white/5 px-4 py-3 outline-none focus:ring-2 focus:ring-cyan-500/50 transition"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-4">
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-slate-500 uppercase ml-1">Country</label>
+                  <input 
+                    required
+                    value={country}
+                    onChange={e => setCountry(e.target.value)}
+                    placeholder="Country"
+                    className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-100 dark:bg-white/5 px-4 py-3 outline-none focus:ring-2 focus:ring-cyan-500/50 transition"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-slate-500 uppercase ml-1">City</label>
+                  <input 
+                    required
+                    value={city}
+                    onChange={e => setCity(e.target.value)}
+                    placeholder="City"
+                    className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-100 dark:bg-white/5 px-4 py-3 outline-none focus:ring-2 focus:ring-cyan-500/50 transition"
+                  />
+                </div>
+              </div>
+            </>
+          )}
+          <div className="space-y-1">
+            <label className="text-xs font-bold text-slate-500 uppercase ml-1">Email Address</label>
+            <input 
+              required
+              type="email"
+              value={email}
+              onChange={e => setEmail(e.target.value)}
+              placeholder="name@example.com"
+              className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-100 dark:bg-white/5 px-4 py-3 outline-none focus:ring-2 focus:ring-cyan-500/50 transition"
+            />
+          </div>
+          <div className="space-y-1">
+            <label className="text-xs font-bold text-slate-500 uppercase ml-1">Password</label>
+            <input 
+              required
+              type="password"
+              value={password}
+              onChange={e => setPassword(e.target.value)}
+              placeholder="••••••••"
+              className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-100 dark:bg-white/5 px-4 py-3 outline-none focus:ring-2 focus:ring-cyan-500/50 transition"
+            />
+          </div>
+
+          {loginError && (
+            <p className="text-xs text-rose-500 font-bold bg-rose-500/10 p-3 rounded-xl border border-rose-500/20">
+              {loginError}
+            </p>
+          )}
+
+          <button 
+            disabled={isSubmitting}
+            className="w-full rounded-2xl bg-cyan-500 py-4 text-lg font-bold text-white transition hover:bg-cyan-600 shadow-lg shadow-cyan-500/20 disabled:opacity-50"
+          >
+            {isSubmitting ? 'Processing...' : mode === 'login' ? 'Sign In' : 'Create Account'}
+          </button>
+        </form>
+
+        <div className="mt-8 space-y-6">
+          <div className="relative">
+            <div className="absolute inset-0 flex items-center"><div className="w-full border-t border-slate-200 dark:border-white/10"></div></div>
+            <div className="relative flex justify-center text-xs uppercase"><span className="bg-white dark:bg-slate-900 px-2 text-slate-500 font-bold">Or continue with</span></div>
+          </div>
+
           <button 
             onClick={login}
-            className="group relative flex items-center gap-3 rounded-full bg-slate-900 dark:bg-white px-10 py-5 text-xl font-bold text-white dark:text-slate-900 transition hover:scale-105 shadow-2xl overflow-hidden"
+            className="w-full flex items-center justify-center gap-3 rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 py-4 font-bold text-slate-700 dark:text-white transition hover:bg-slate-50 dark:hover:bg-white/10"
           >
-            <div className="absolute inset-0 bg-gradient-to-r from-cyan-500 to-blue-600 opacity-0 group-hover:opacity-10 transition-opacity"></div>
-            <LogIn className="h-6 w-6" />
-            Get Started Now
+            <img src="https://www.gstatic.com/firebasejs/ui/2.0.0/images/auth/google.svg" className="h-5 w-5" alt="Google" />
+            Google Account
           </button>
-        </div>
-      </section>
 
-      {/* Features Preview */}
-      <div className="grid gap-8 md:grid-cols-3">
-        <div className="p-8 rounded-[32px] bg-white dark:bg-slate-900/50 border border-slate-200 dark:border-white/5 shadow-xl transition hover:border-cyan-500/30">
-          <div className="h-12 w-12 rounded-2xl bg-cyan-500/10 flex items-center justify-center text-cyan-500 mb-6">
-            <Pill className="h-6 w-6" />
-          </div>
-          <h3 className="text-xl font-bold text-slate-900 dark:text-white mb-3">Medicine Tracker</h3>
-          <p className="text-slate-600 dark:text-slate-400 text-sm leading-relaxed">
-            Never miss a dose again. Smart reminders with audible alarms and persistent notifications.
+          <p className="text-center text-sm text-slate-500">
+            {mode === 'login' ? "Don't have an account? " : "Already have an account? "}
+            <button 
+              onClick={() => setMode(mode === 'login' ? 'register' : 'login')}
+              className="text-cyan-500 font-bold hover:underline"
+            >
+              {mode === 'login' ? 'Create one' : 'Sign in'}
+            </button>
           </p>
-        </div>
-        <div className="p-8 rounded-[32px] bg-white dark:bg-slate-900/50 border border-slate-200 dark:border-white/5 shadow-xl transition hover:border-indigo-500/30">
-          <div className="h-12 w-12 rounded-2xl bg-indigo-500/10 flex items-center justify-center text-indigo-500 mb-6">
-            <Stethoscope className="h-6 w-6" />
-          </div>
-          <h3 className="text-xl font-bold text-slate-900 dark:text-white mb-3">AI Doctor Aarav</h3>
-          <p className="text-slate-600 dark:text-slate-400 text-sm leading-relaxed">
-            24/7 medical guidance. Empathetic, conversational AI trained to help you understand your health.
-          </p>
-        </div>
-        <div className="p-8 rounded-[32px] bg-white dark:bg-slate-900/50 border border-slate-200 dark:border-white/5 shadow-xl transition hover:border-rose-500/30">
-          <div className="h-12 w-12 rounded-2xl bg-rose-500/10 flex items-center justify-center text-rose-500 mb-6">
-            <AlertCircle className="h-6 w-6" />
-          </div>
-          <h3 className="text-xl font-bold text-slate-900 dark:text-white mb-3">Emergency Hub</h3>
-          <p className="text-slate-600 dark:text-slate-400 text-sm leading-relaxed">
-            Instant access to nearby hospitals, pharmacies, and emergency helplines when every second counts.
-          </p>
+          
+          <button 
+            onClick={() => setMode('landing')}
+            className="w-full text-xs text-slate-400 font-bold hover:text-slate-600 transition"
+          >
+            Back to Home
+          </button>
         </div>
       </div>
     </div>
@@ -452,8 +661,32 @@ function LifeSaverApp() {
   const [theme, setTheme] = useState('dark');
   const [medicines, setMedicines] = useState<Medicine[]>([]);
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
+  const [isClearingChat, setIsClearingChat] = useState(false);
+  const [showClearConfirm, setShowClearConfirm] = useState(false);
   const [dismissedAlerts, setDismissedAlerts] = useState<string[]>([]);
   const [isDataLoading, setIsDataLoading] = useState(true);
+
+  const [isEditingProfile, setIsEditingProfile] = useState(false);
+  const [profileForm, setProfileForm] = useState({ 
+    displayName: '', 
+    photoURL: '',
+    oldPassword: '',
+    newPassword: '',
+    confirmPassword: ''
+  });
+  const [showOldPassword, setShowOldPassword] = useState(false);
+  const [showNewPassword, setShowNewPassword] = useState(false);
+  const [profileStatusMessage, setProfileStatusMessage] = useState<{ type: 'error' | 'success', text: string } | null>(null);
+  const [isSavingProfile, setIsSavingProfile] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const userInitials = useMemo(() => {
+    const nameStr = (profileForm.displayName || user?.displayName || '').trim();
+    if (!nameStr) return 'OM';
+    const names = nameStr.split(/\s+/);
+    if (names.length === 1) return names[0].substring(0, 2).toUpperCase();
+    return (names[0][0] + names[names.length - 1][0]).toUpperCase();
+  }, [profileForm.displayName, user?.displayName]);
 
   const [currentTime, setCurrentTime] = useState(new Date());
 
@@ -671,6 +904,117 @@ function LifeSaverApp() {
   }
 
   // --- Handlers ---
+  async function saveProfile(e: FormEvent) {
+    e.preventDefault();
+    if (!user) return;
+    setProfileStatusMessage(null);
+    setIsSavingProfile(true);
+
+    try {
+      // 1. Check password update inputs
+      const hasPasswordChange = Boolean(profileForm.oldPassword || profileForm.newPassword || profileForm.confirmPassword);
+      
+      if (hasPasswordChange) {
+        if (!profileForm.oldPassword) {
+          setProfileStatusMessage({ type: 'error', text: 'Please enter your current (old) password.' });
+          setIsSavingProfile(false);
+          return;
+        }
+        if (!profileForm.newPassword) {
+          setProfileStatusMessage({ type: 'error', text: 'Please enter a new password.' });
+          setIsSavingProfile(false);
+          return;
+        }
+        if (profileForm.newPassword.length < 6) {
+          setProfileStatusMessage({ type: 'error', text: 'New password must be at least 6 characters.' });
+          setIsSavingProfile(false);
+          return;
+        }
+        if (profileForm.confirmPassword && profileForm.newPassword !== profileForm.confirmPassword) {
+          setProfileStatusMessage({ type: 'error', text: 'New passwords do not match.' });
+          setIsSavingProfile(false);
+          return;
+        }
+        if (profileForm.oldPassword === profileForm.newPassword) {
+          setProfileStatusMessage({ type: 'error', text: 'New password cannot be identical to old password.' });
+          setIsSavingProfile(false);
+          return;
+        }
+
+        // Re-authenticate user and update password
+        if (user.email) {
+          const credential = EmailAuthProvider.credential(user.email, profileForm.oldPassword);
+          await reauthenticateWithCredential(user, credential);
+          await updatePassword(user, profileForm.newPassword);
+        }
+      }
+
+      // 2. Update Firestore and Auth Profile
+      const userRef = doc(db, 'users', user.uid);
+      await updateDoc(userRef, {
+        displayName: profileForm.displayName,
+        photoURL: profileForm.photoURL || null
+      });
+      
+      await updateProfile(user, { 
+        displayName: profileForm.displayName, 
+        photoURL: profileForm.photoURL || null 
+      });
+
+      setProfileStatusMessage({ 
+        type: 'success', 
+        text: hasPasswordChange 
+          ? 'Profile and password updated successfully!' 
+          : 'Profile updated successfully!' 
+      });
+
+      setProfileForm(prev => ({
+        ...prev,
+        oldPassword: '',
+        newPassword: '',
+        confirmPassword: ''
+      }));
+
+      setTimeout(() => {
+        setIsEditingProfile(false);
+        setProfileStatusMessage(null);
+      }, 1000);
+
+    } catch (err: any) {
+      console.error("Profile save error:", err);
+      let errorMsg = "Failed to update profile.";
+      if (err.code === 'auth/wrong-password' || err.code === 'auth/invalid-credential') {
+        errorMsg = "Incorrect old password. Please verify and try again.";
+      } else if (err.code === 'auth/weak-password') {
+        errorMsg = "New password is too weak. Must be at least 6 characters.";
+      } else if (err.code === 'auth/too-many-requests') {
+        errorMsg = "Too many attempts. Please wait a moment and try again.";
+      } else if (err.message) {
+        errorMsg = err.message;
+      }
+      setProfileStatusMessage({ type: 'error', text: errorMsg });
+    } finally {
+      setIsSavingProfile(false);
+    }
+  }
+
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    // Check file size (limit to ~800KB to stay safe within Firestore 1MB limit)
+    if (file.size > 800000) {
+      alert("Image is too large. Please select an image smaller than 800KB.");
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      setProfileForm(prev => ({ ...prev, photoURL: reader.result as string }));
+    };
+    reader.readAsDataURL(file);
+  };
+
   function requestNotifications() {
     if (!('Notification' in window)) return;
     Notification.requestPermission().then(setNotificationStatus);
@@ -797,6 +1141,35 @@ function LifeSaverApp() {
       handleFirestoreError(error, OperationType.CREATE, `users/${user.uid}/chat`);
     } finally {
       setIsChatLoading(false);
+    }
+  }
+
+  async function clearAllMessages() {
+    if (isClearingChat) return;
+    setIsClearingChat(true);
+    setShowClearConfirm(false);
+    try {
+      if (user) {
+        const chatRef = collection(db, 'users', user.uid, 'chat');
+        const snap = await getDocs(chatRef);
+        if (!snap.empty) {
+          const batch = writeBatch(db);
+          snap.docs.forEach((docSnap) => {
+            batch.delete(docSnap.ref);
+          });
+          await batch.commit();
+        }
+      }
+      setChatMessages([
+        { role: 'assistant', text: "Namaste! I am Dr. Aarav, your family doctor. I'm here to help you manage your medicines and stay healthy. How are you feeling today, beta?" }
+      ]);
+    } catch (error) {
+      console.error("Error clearing chat messages:", error);
+      if (user) {
+        handleFirestoreError(error, OperationType.DELETE, `users/${user.uid}/chat`);
+      }
+    } finally {
+      setIsClearingChat(false);
     }
   }
 
@@ -941,6 +1314,23 @@ function LifeSaverApp() {
                       referrerPolicy="no-referrer"
                     />
                     <button 
+                      onClick={() => {
+                        setProfileForm({ 
+                          displayName: user.displayName || '', 
+                          photoURL: user.photoURL || '',
+                          oldPassword: '',
+                          newPassword: '',
+                          confirmPassword: ''
+                        });
+                        setProfileStatusMessage(null);
+                        setIsEditingProfile(true);
+                      }}
+                      className="p-2 rounded-full bg-slate-100 dark:bg-white/5 text-slate-600 dark:text-slate-400 hover:text-cyan-500 transition"
+                      title="Edit Profile"
+                    >
+                      <UserIcon className="h-5 w-5" />
+                    </button>
+                    <button 
                       onClick={logout}
                       className="p-2 rounded-full bg-slate-100 dark:bg-white/5 text-slate-600 dark:text-slate-400 hover:text-rose-500 transition"
                       title="Logout"
@@ -1030,7 +1420,7 @@ function LifeSaverApp() {
           </header>
 
           {!user ? (
-            <LandingPage login={login} />
+          <AuthPage />
           ) : (
             <>
               {/* Active Alert Overlay */}
@@ -1055,6 +1445,200 @@ function LifeSaverApp() {
                 </button>
               </div>
             </section>
+          )}
+
+          {/* Edit Profile Modal */}
+          {isEditingProfile && (
+            <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-300">
+              <div className="w-full max-w-md max-h-[90vh] overflow-y-auto bg-white dark:bg-[#0f172a] border border-slate-200 dark:border-white/10 rounded-[32px] p-6 sm:p-8 shadow-2xl animate-in zoom-in-95 duration-300 scrollbar-thin">
+                <div className="flex items-center justify-between mb-6">
+                  <h2 className="text-2xl font-black text-slate-900 dark:text-white">Edit Profile</h2>
+                  <button 
+                    onClick={() => {
+                      setIsEditingProfile(false);
+                      setProfileStatusMessage(null);
+                    }}
+                    className="p-2 rounded-full bg-slate-100 dark:bg-white/10 text-slate-500 hover:text-rose-500 transition"
+                    title="Close"
+                  >
+                    <Plus className="h-6 w-6 rotate-45" />
+                  </button>
+                </div>
+
+                <form onSubmit={saveProfile} className="space-y-5">
+                  {/* Avatar section */}
+                  <div className="flex flex-col items-center mb-4">
+                    <div className="relative group cursor-pointer" onClick={() => fileInputRef.current?.click()}>
+                      {profileForm.photoURL ? (
+                        <img 
+                          src={profileForm.photoURL} 
+                          alt="Preview" 
+                          className="h-28 w-28 rounded-full border-4 border-cyan-500/20 object-cover shadow-xl"
+                        />
+                      ) : (
+                        <div className="h-28 w-28 rounded-full bg-indigo-600/80 text-white flex items-center justify-center text-3xl font-black border-4 border-indigo-400/30 shadow-xl tracking-wider">
+                          {userInitials}
+                        </div>
+                      )}
+                      <div className="absolute inset-0 flex items-center justify-center bg-black/40 rounded-full opacity-0 group-hover:opacity-100 transition-opacity">
+                        <Camera className="h-8 w-8 text-white" />
+                      </div>
+                      <div className="absolute -bottom-1 -right-1 p-2 bg-cyan-500 text-white rounded-full shadow-lg border-4 border-white dark:border-[#0f172a]">
+                        <Camera className="h-4 w-4" />
+                      </div>
+                    </div>
+                    <input 
+                      type="file" 
+                      ref={fileInputRef} 
+                      onChange={handleFileChange} 
+                      accept="image/*" 
+                      className="hidden" 
+                    />
+                    <div className="flex items-center gap-4 mt-3">
+                      <button 
+                        type="button"
+                        onClick={() => fileInputRef.current?.click()}
+                        className="text-xs font-bold text-cyan-500 hover:text-cyan-400 transition uppercase tracking-wider"
+                      >
+                        Change Photo
+                      </button>
+                      {profileForm.photoURL && (
+                        <button 
+                          type="button"
+                          onClick={() => setProfileForm(prev => ({ ...prev, photoURL: '' }))}
+                          className="text-xs font-bold text-rose-500 hover:text-rose-400 transition uppercase tracking-wider flex items-center gap-1"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                          Remove
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Status Banner */}
+                  {profileStatusMessage && (
+                    <div className={`p-3.5 rounded-2xl text-xs font-bold flex items-center gap-2 ${
+                      profileStatusMessage.type === 'success' 
+                        ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20' 
+                        : 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20'
+                    }`}>
+                      {profileStatusMessage.type === 'success' ? (
+                        <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-500" />
+                      ) : (
+                        <AlertCircle className="h-4 w-4 shrink-0 text-rose-500" />
+                      )}
+                      <span>{profileStatusMessage.text}</span>
+                    </div>
+                  )}
+
+                  {/* Display Name */}
+                  <div className="space-y-1.5">
+                    <label className="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider ml-1">
+                      Display Name
+                    </label>
+                    <input 
+                      required
+                      value={profileForm.displayName}
+                      onChange={e => setProfileForm({ ...profileForm, displayName: e.target.value })}
+                      placeholder="Your name"
+                      className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-100 dark:bg-white/5 px-4 py-3.5 outline-none focus:ring-2 focus:ring-cyan-500/50 text-slate-900 dark:text-white transition text-sm font-medium"
+                    />
+                  </div>
+
+                  {/* Password Settings Divider */}
+                  <div className="pt-2 border-t border-slate-200 dark:border-white/10">
+                    <div className="flex items-center gap-2 mb-3">
+                      <KeyRound className="h-4 w-4 text-cyan-500" />
+                      <span className="text-xs font-black text-slate-800 dark:text-slate-200 uppercase tracking-wider">
+                        Security & Password Settings
+                      </span>
+                    </div>
+
+                    {/* Old Password */}
+                    <div className="space-y-1.5 mb-3">
+                      <label className="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider ml-1">
+                        Old Password
+                      </label>
+                      <div className="relative">
+                        <input 
+                          type={showOldPassword ? "text" : "password"}
+                          value={profileForm.oldPassword}
+                          onChange={e => setProfileForm({ ...profileForm, oldPassword: e.target.value })}
+                          placeholder="Enter current password"
+                          className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-100 dark:bg-white/5 px-4 py-3.5 pr-11 outline-none focus:ring-2 focus:ring-cyan-500/50 text-slate-900 dark:text-white transition text-sm font-medium"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowOldPassword(!showOldPassword)}
+                          className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition"
+                          title={showOldPassword ? "Hide password" : "Show password"}
+                        >
+                          {showOldPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* New Password */}
+                    <div className="space-y-1.5 mb-3">
+                      <label className="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider ml-1">
+                        New Password
+                      </label>
+                      <div className="relative">
+                        <input 
+                          type={showNewPassword ? "text" : "password"}
+                          value={profileForm.newPassword}
+                          onChange={e => setProfileForm({ ...profileForm, newPassword: e.target.value })}
+                          placeholder="Enter new password (min. 6 chars)"
+                          className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-100 dark:bg-white/5 px-4 py-3.5 pr-11 outline-none focus:ring-2 focus:ring-cyan-500/50 text-slate-900 dark:text-white transition text-sm font-medium"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowNewPassword(!showNewPassword)}
+                          className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition"
+                          title={showNewPassword ? "Hide password" : "Show password"}
+                        >
+                          {showNewPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Confirm New Password */}
+                    <div className="space-y-1.5">
+                      <label className="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider ml-1">
+                        Confirm New Password
+                      </label>
+                      <input 
+                        type={showNewPassword ? "text" : "password"}
+                        value={profileForm.confirmPassword}
+                        onChange={e => setProfileForm({ ...profileForm, confirmPassword: e.target.value })}
+                        placeholder="Re-enter new password"
+                        className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-100 dark:bg-white/5 px-4 py-3.5 outline-none focus:ring-2 focus:ring-cyan-500/50 text-slate-900 dark:text-white transition text-sm font-medium"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex gap-3 pt-4">
+                    <button 
+                      type="submit"
+                      disabled={isSavingProfile}
+                      className="flex-1 rounded-2xl bg-cyan-500 py-4 font-bold text-white transition hover:bg-cyan-600 shadow-lg shadow-cyan-500/20 disabled:opacity-50 flex items-center justify-center gap-2"
+                    >
+                      {isSavingProfile ? 'Saving Changes...' : 'Save Changes'}
+                    </button>
+                    <button 
+                      type="button"
+                      onClick={() => {
+                        setIsEditingProfile(false);
+                        setProfileStatusMessage(null);
+                      }}
+                      className="px-6 rounded-2xl bg-slate-100 dark:bg-white/5 font-bold text-slate-600 dark:text-slate-300 transition hover:bg-slate-200 dark:hover:bg-white/10"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </form>
+              </div>
+            </div>
           )}
 
           <main className="grid gap-4 lg:grid-cols-[1.05fr_0.95fr]">
@@ -1242,11 +1826,47 @@ function LifeSaverApp() {
               {/* AI Chat */}
               <section className="bg-white/70 dark:bg-slate-900/50 backdrop-blur-xl border border-slate-200 dark:border-white/10 rounded-[28px] p-4 sm:p-5 shadow-lg flex flex-col h-[500px]">
                 <div className="flex items-center justify-between gap-3 mb-4">
-                  <div>
-                    <p className="text-xs uppercase tracking-[0.28em] text-cyan-600 dark:text-cyan-200/80 font-bold">Family Doctor</p>
-                    <h2 className="mt-1 text-xl font-bold text-slate-900 dark:text-white">Dr. Aarav</h2>
+                  <div className="flex items-center gap-2.5">
+                    <div className="h-10 w-10 rounded-2xl bg-cyan-500/10 text-cyan-500 flex items-center justify-center">
+                      <MessageSquare className="h-5 w-5" />
+                    </div>
+                    <div>
+                      <p className="text-xs uppercase tracking-[0.28em] text-cyan-600 dark:text-cyan-200/80 font-bold">Family Doctor</p>
+                      <h2 className="mt-0.5 text-xl font-bold text-slate-900 dark:text-white">Dr. Aarav</h2>
+                    </div>
                   </div>
-                  <MessageSquare className="text-cyan-500" />
+
+                  <div className="flex items-center gap-2">
+                    {showClearConfirm ? (
+                      <div className="flex items-center gap-1.5 bg-rose-500/10 border border-rose-500/20 px-2 py-1 rounded-2xl animate-fadeIn">
+                        <span className="text-[11px] font-bold text-rose-600 dark:text-rose-400">Clear chat?</span>
+                        <button
+                          onClick={clearAllMessages}
+                          disabled={isClearingChat}
+                          className="px-2 py-0.5 bg-rose-500 hover:bg-rose-600 text-white text-[10px] font-bold rounded-xl transition disabled:opacity-50"
+                        >
+                          Yes
+                        </button>
+                        <button
+                          onClick={() => setShowClearConfirm(false)}
+                          disabled={isClearingChat}
+                          className="px-2 py-0.5 bg-slate-200 dark:bg-white/10 hover:bg-slate-300 dark:hover:bg-white/20 text-slate-700 dark:text-slate-300 text-[10px] font-bold rounded-xl transition"
+                        >
+                          No
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        onClick={() => setShowClearConfirm(true)}
+                        disabled={isClearingChat || (chatMessages.length <= 1 && chatMessages[0]?.role === 'assistant')}
+                        title="Clear all messages"
+                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-2xl text-xs font-semibold border border-slate-200 dark:border-white/10 bg-slate-100 dark:bg-white/5 text-slate-600 dark:text-slate-300 hover:bg-rose-500/10 hover:text-rose-500 hover:border-rose-500/20 transition disabled:opacity-40 disabled:cursor-not-allowed"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        <span>Clear All</span>
+                      </button>
+                    )}
+                  </div>
                 </div>
                 <div className="flex-1 overflow-y-auto space-y-3 pr-2 scrollbar-thin">
                   {chatMessages.map((msg, i) => (

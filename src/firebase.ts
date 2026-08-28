@@ -1,12 +1,25 @@
 import { initializeApp } from 'firebase/app';
-import { getAuth, GoogleAuthProvider, signInWithPopup, onAuthStateChanged, signOut, User } from 'firebase/auth';
+import { 
+  getAuth, 
+  GoogleAuthProvider, 
+  EmailAuthProvider,
+  signInWithPopup, 
+  signOut, 
+  onAuthStateChanged,
+  createUserWithEmailAndPassword,
+  signInWithEmailAndPassword,
+  updateProfile,
+  updatePassword,
+  reauthenticateWithCredential,
+  User
+} from 'firebase/auth';
 import { 
   getFirestore, 
+  initializeFirestore,
   collection, 
   doc, 
   setDoc, 
   getDoc, 
-  getDocs, 
   query, 
   where, 
   orderBy, 
@@ -14,6 +27,8 @@ import {
   addDoc, 
   updateDoc, 
   deleteDoc, 
+  getDocs,
+  writeBatch,
   serverTimestamp, 
   Timestamp,
   getDocFromServer
@@ -24,9 +39,41 @@ import firebaseConfig from '../firebase-applet-config.json';
 
 // Initialize Firebase SDK
 const app = initializeApp(firebaseConfig);
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+// Initialize Firestore with auto-detect long polling for optimal connection reliability in iframe environments
+export const db = initializeFirestore(app, {
+  experimentalAutoDetectLongPolling: true,
+}, (firebaseConfig as any).firestoreDatabaseId);
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
+
+// Export Firebase Auth methods
+export { 
+  signInWithPopup, 
+  signOut, 
+  onAuthStateChanged,
+  createUserWithEmailAndPassword,
+  signInWithEmailAndPassword,
+  updateProfile,
+  updatePassword,
+  reauthenticateWithCredential,
+  EmailAuthProvider,
+  collection, 
+  doc, 
+  setDoc, 
+  getDoc, 
+  query, 
+  where, 
+  orderBy, 
+  onSnapshot, 
+  addDoc, 
+  updateDoc, 
+  deleteDoc, 
+  getDocs,
+  writeBatch,
+  serverTimestamp, 
+  Timestamp
+};
+export type { User };
 
 // --- Error Handling ---
 export enum OperationType {
@@ -83,37 +130,16 @@ export function handleFirestoreError(error: unknown, operationType: OperationTyp
 // --- Connection Test ---
 async function testConnection() {
   try {
+    // Try to get a test doc to verify connectivity
     await getDocFromServer(doc(db, 'test', 'connection'));
-  } catch (error) {
-    if(error instanceof Error) {
-      if (error.message.includes('the client is offline')) {
-        console.error("Please check your Firebase configuration. ");
-      } else {
-        console.error("Firestore connection test failed:", error.message);
-      }
+  } catch (error: any) {
+    if (error?.code === 'permission-denied') {
+      // Backend is online and security rules evaluated the request successfully
+      return;
     }
-    // Skip logging for other errors, as this is simply a connection test.
+    if (error instanceof Error && error.message.includes('the client is offline')) {
+      console.warn("Please check your Firebase configuration. The client is offline.");
+    }
   }
 }
 testConnection();
-
-export { 
-  signInWithPopup, 
-  signOut, 
-  onAuthStateChanged, 
-  collection, 
-  doc, 
-  setDoc, 
-  getDoc, 
-  getDocs, 
-  query, 
-  where, 
-  orderBy, 
-  onSnapshot, 
-  addDoc, 
-  updateDoc, 
-  deleteDoc, 
-  serverTimestamp, 
-  Timestamp 
-};
-export type { User };
